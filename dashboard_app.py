@@ -21,6 +21,7 @@ MEDIA_EXTS = {
 }
 
 YTDLP_BIN = Path("/usr/local/bin/yt-dlp") if Path("/usr/local/bin/yt-dlp").exists() else Path("/usr/bin/yt-dlp")
+DEFAULT_PROXY = os.getenv("YTD_DEFAULT_PROXY", "socks5://127.0.0.1:10808").strip()
 
 JOBS: list[dict] = []
 
@@ -199,6 +200,7 @@ def index():
         total_files=len(files),
         total_size=fmt_size(total_size),
         inspect_result=None,
+        default_proxy=DEFAULT_PROXY,
         active_jobs=active_jobs,
         recent_jobs=recent_jobs,
     )
@@ -207,7 +209,7 @@ def index():
 @app.post("/inspect-playlist")
 def inspect_playlist_route():
     playlist_url = (request.form.get("playlist_url") or "").strip()
-    proxy = (request.form.get("proxy") or "").strip()
+    proxy = (request.form.get("proxy") or "").strip() or DEFAULT_PROXY
 
     if not playlist_url:
         flash("Playlist URL wajib diisi", "error")
@@ -228,6 +230,7 @@ def inspect_playlist_route():
         total_files=len(files),
         total_size=fmt_size(total_size),
         inspect_result=result,
+        default_proxy=DEFAULT_PROXY,
         active_jobs=active_jobs,
         recent_jobs=recent_jobs,
     )
@@ -236,7 +239,7 @@ def inspect_playlist_route():
 @app.post("/download-playlist")
 def download_playlist_route():
     playlist_url = (request.form.get("playlist_url") or "").strip()
-    proxy = (request.form.get("proxy") or "").strip()
+    proxy = (request.form.get("proxy") or "").strip() or DEFAULT_PROXY
     mode = (request.form.get("mode") or "selected").strip()
 
     if not playlist_url:

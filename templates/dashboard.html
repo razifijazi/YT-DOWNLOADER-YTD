@@ -55,7 +55,7 @@
     <h3 style="margin-top:0">Download Playlist (select items or all)</h3>
     <form method="post" action="/inspect-playlist" class="row">
       <input type="text" name="playlist_url" placeholder="https://www.youtube.com/playlist?list=..." required value="{{ inspect_result.playlist_url if inspect_result else '' }}" />
-      <input type="text" name="proxy" placeholder="socks5://127.0.0.1:10808 (opsional)" value="{{ inspect_result.proxy if inspect_result else '' }}" />
+      <input type="text" name="proxy" placeholder="socks5://127.0.0.1:10808" value="{{ inspect_result.proxy if inspect_result else default_proxy }}" />
       <button class="btn" type="submit">Inspect Playlist</button>
     </form>
 
