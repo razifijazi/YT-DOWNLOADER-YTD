@@ -46,6 +46,28 @@ Lalu jalankan:
 ./sync_all.sh
 ```
 
+## Dashboard hasil download
+
+Aku tambahin dashboard ringan untuk lihat hasil download + ukuran file + play langsung.
+
+Run:
+
+```bash
+cd /root/.openclaw/workspace/ytd
+python3 -m venv .venv
+./.venv/bin/pip install flask
+./.venv/bin/python dashboard_app.py
+```
+
+Akses:
+- `http://IP_VPS:8030`
+
+Fitur:
+- list file dari `downloads/` dan `downloads_single/`
+- tampil ukuran file + waktu update + folder
+- search cepat
+- klik **Play** untuk preview video/audio
+
 ## 5) Opsi penting
 
 Env vars yang didukung:

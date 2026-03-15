@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>YTD Downloads Dashboard</title>
+  <style>
+    :root{--bg:#0d1117;--card:#151b23;--line:#2a3340;--txt:#e6edf3;--muted:#9fb0c0;--acc:#4f8cff}
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);color:var(--txt);font-family:Inter,Arial,sans-serif}
+    .wrap{max-width:1200px;margin:0 auto;padding:20px}
+    .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-top:14px}
+    .top{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}
+    input{background:#111721;border:1px solid #2a3340;color:#e6edf3;border-radius:10px;padding:10px 12px;min-width:320px}
+    table{width:100%;border-collapse:collapse}
+    th,td{padding:10px;border-bottom:1px solid #243040;text-align:left;vertical-align:top;font-size:14px}
+    th{color:var(--muted)}
+    .btn{background:var(--acc);border:none;color:#fff;padding:7px 10px;border-radius:8px;cursor:pointer;font-weight:700}
+    .muted{color:var(--muted)}
+    .mono{font-family:ui-monospace, SFMono-Regular, Menlo, monospace;font-size:12px}
+    .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+    @media(max-width:900px){.grid2{grid-template-columns:1fr} input{min-width:100%}}
+    video{width:100%;max-height:65vh;background:#000;border-radius:10px}
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card top">
+    <div>
+      <h2 style="margin:0 0 6px 0">YTD Download Results</h2>
+      <div class="muted">Total file: <b>{{ total_files }}</b> • Total size: <b>{{ total_size }}</b></div>
+    </div>
+    <input id="q" placeholder="Search filename / folder..." />
+  </div>
+
+  <div class="card">
+    <table id="tbl">
+      <thead>
+        <tr>
+          <th>File</th>
+          <th>Size</th>
+          <th>Updated</th>
+          <th>Folder</th>
+          <th>Play</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for f in files %}
+        <tr data-search="{{ (f.name + ' ' + f.folder)|lower }}">
+          <td>
+            <div><b>{{ f.name }}</b></div>
+            <div class="muted">.{{ f.ext }}</div>
+          </td>
+          <td>{{ f.size }}</td>
+          <td>{{ f.updated }}</td>
+          <td class="mono">{{ f.folder }}</td>
+          <td>
+            <button class="btn" onclick='playMedia({{ f.relpath|tojson }}, {{ f.name|tojson }})'>Play</button>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card" id="playerCard" style="display:none;">
+    <div class="top" style="margin-bottom:10px;">
+      <div>
+        <div class="muted">Now Playing</div>
+        <div id="nowName" style="font-weight:700"></div>
+      </div>
+      <a id="openRaw" class="btn" target="_blank" rel="noopener">Open Raw</a>
+    </div>
+    <video id="player" controls preload="metadata"></video>
+  </div>
+</div>
+
+<script>
+  const q = document.getElementById('q');
+  const rows = [...document.querySelectorAll('#tbl tbody tr')];
+  q?.addEventListener('input', () => {
+    const k = (q.value || '').toLowerCase().trim();
+    rows.forEach(r => {
+      const ok = !k || (r.dataset.search || '').includes(k);
+      r.style.display = ok ? '' : 'none';
+    });
+  });
+
+  function playMedia(relpath, name){
+    const src = '/media/' + relpath.split('/').map(encodeURIComponent).join('/');
+    document.getElementById('playerCard').style.display = 'block';
+    document.getElementById('nowName').textContent = name;
+    const player = document.getElementById('player');
+    player.src = src;
+    player.load();
+    player.play().catch(()=>{});
+    const openRaw = document.getElementById('openRaw');
+    openRaw.href = src;
+  }
+</script>
+</body>
+</html>
