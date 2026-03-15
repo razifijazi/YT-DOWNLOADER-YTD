@@ -11,7 +11,7 @@
     .wrap{max-width:1280px;margin:0 auto;padding:20px}
     .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-top:14px}
     .top{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}
-    input,button,select{background:#111721;border:1px solid #2a3340;color:#e6edf3;border-radius:10px;padding:10px 12px}
+    input,button,select,textarea{background:#111721;border:1px solid #2a3340;color:#e6edf3;border-radius:10px;padding:10px 12px}
     .btn{background:var(--acc);border:none;color:#fff;padding:8px 12px;border-radius:8px;cursor:pointer;font-weight:700}
     .btn.ok{background:var(--ok)}
     .btn.mini{padding:6px 9px;font-size:12px}
@@ -19,6 +19,7 @@
     .mono{font-family:ui-monospace, SFMono-Regular, Menlo, monospace;font-size:12px}
     .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
     .row input[type="text"]{min-width:360px;flex:1}
+    textarea{width:100%;min-height:110px;resize:vertical;font-family:ui-monospace, SFMono-Regular, Menlo, monospace;font-size:12px}
     .badge{padding:4px 9px;border-radius:999px;font-size:12px;font-weight:700;background:#1d2635;color:#9fb0c0}
     .badge.run{background:rgba(40,199,111,.15);color:var(--ok)}
     .flash{padding:10px 12px;border-radius:10px;margin-top:10px}
@@ -53,10 +54,16 @@
 
   <div class="card">
     <h3 style="margin-top:0">Download Playlist (select items or all)</h3>
-    <form method="post" action="/inspect-playlist" class="row">
-      <input type="text" name="playlist_url" placeholder="https://www.youtube.com/playlist?list=..." required value="{{ inspect_result.playlist_url if inspect_result else '' }}" />
-      <input type="text" name="proxy" placeholder="socks5://127.0.0.1:10808" value="{{ inspect_result.proxy if inspect_result else default_proxy }}" />
-      <button class="btn" type="submit">Inspect Playlist</button>
+    <form method="post" action="/inspect-playlist">
+      <div class="row">
+        <input type="text" name="playlist_url" placeholder="https://www.youtube.com/playlist?list=..." required value="{{ inspect_result.playlist_url if inspect_result else '' }}" />
+        <input type="text" name="proxy" placeholder="socks5://127.0.0.1:10808" value="{{ inspect_result.proxy if inspect_result else default_proxy }}" />
+        <button class="btn" type="submit">Inspect Playlist</button>
+      </div>
+      <div style="margin-top:10px">
+        <div class="muted" style="margin-bottom:6px">Cookies JSON (opsional, untuk bypass sign-in/bot check)</div>
+        <textarea name="cookie_json" placeholder='[{"domain":".youtube.com","name":"SID","value":"...","path":"/","secure":true,"expirationDate":1893456000}]'>{{ inspect_result.cookie_json if inspect_result else default_cookie_json }}</textarea>
+      </div>
     </form>
 
     {% if inspect_result %}
@@ -64,6 +71,7 @@
       <form method="post" action="/download-playlist" style="margin-top:10px">
         <input type="hidden" name="playlist_url" value="{{ inspect_result.playlist_url }}" />
         <input type="hidden" name="proxy" value="{{ inspect_result.proxy }}" />
+        <input type="hidden" name="cookie_json" value="{{ inspect_result.cookie_json or '' }}" />
         <div class="row" style="margin-bottom:8px">
           <label><input type="radio" name="mode" value="selected" checked /> Download selected</label>
           <label><input type="radio" name="mode" value="all" /> Download ALL</label>
@@ -97,9 +105,15 @@
         {% for j in active_jobs %}
           <div style="padding:8px 0;border-bottom:1px solid #243040">
             <span class="badge run">RUNNING</span>
-            <div class="mono">PID {{ j.pid }} • {{ j.started }}</div>
+            <div class="mono">PID {{ j.pid }} • {{ j.started }}{% if j.cookies %} • cookies:on{% endif %}</div>
             <div class="mono" style="word-break:break-all">{{ j.playlist_url }}</div>
-            <a class="btn mini" href="/log/{{ j.log_rel }}" target="_blank">Open log</a>
+            <div class="row" style="margin-top:6px">
+              <a class="btn mini" href="/log/{{ j.log_rel }}" target="_blank">Open log</a>
+              <form method="post" action="/stop-job" onsubmit="return confirm('Stop PID {{ j.pid }}?');" style="display:inline">
+                <input type="hidden" name="pid" value="{{ j.pid }}" />
+                <button class="btn mini" type="submit" style="background:#ff6b6b">Stop job</button>
+              </form>
+            </div>
           </div>
         {% endfor %}
       {% else %}
