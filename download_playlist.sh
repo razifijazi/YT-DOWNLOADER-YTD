@@ -18,6 +18,15 @@ if [[ -z "$PLAYLIST_URL" ]]; then
   exit 1
 fi
 
+YTDLP_BIN="${YTDLP_BIN:-/usr/local/bin/yt-dlp}"
+if [[ ! -x "$YTDLP_BIN" ]]; then
+  YTDLP_BIN="$(command -v yt-dlp || true)"
+fi
+if [[ -z "$YTDLP_BIN" || ! -x "$YTDLP_BIN" ]]; then
+  echo "yt-dlp not found. Install it first."
+  exit 1
+fi
+
 OUTPUT_DIR="${YTD_OUTPUT_DIR:-./downloads}"
 PROXY="${YTD_PROXY:-}"
 COOKIES="${YTD_COOKIES:-}"
@@ -43,6 +52,7 @@ COMMON_ARGS=(
   --sleep-interval "$SLEEP_MIN"
   --max-sleep-interval "$SLEEP_MAX"
   --concurrent-fragments 1
+  --js-runtimes "deno,node"
   --output "$OUTPUT_DIR/%(playlist_title|NA)s/%(playlist_index,upload_date)s - %(title)s [%(id)s].%(ext)s"
 )
 
@@ -58,6 +68,6 @@ echo "[ytd] start: $(date -u +"%F %T UTC")"
 echo "[ytd] target: $PLAYLIST_URL"
 [[ -n "$PROXY" ]] && echo "[ytd] proxy: $PROXY"
 
-yt-dlp "${COMMON_ARGS[@]}" "$PLAYLIST_URL"
+"$YTDLP_BIN" "${COMMON_ARGS[@]}" "$PLAYLIST_URL"
 
 echo "[ytd] done: $(date -u +"%F %T UTC")"
