@@ -1,0 +1,2 @@
+# Masukkan 1 URL playlist per baris
+# https://www.youtube.com/playlist?list=YOUR_LIST_ID
