@@ -1,21 +1,30 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import json
 import os
+import subprocess
 import time
 from pathlib import Path
 
-from flask import Flask, abort, render_template, send_file
+from flask import Flask, abort, flash, redirect, render_template, request, send_file, url_for
 
 BASE_DIR = Path(__file__).resolve().parent
 SCAN_DIRS = [BASE_DIR / "downloads", BASE_DIR / "downloads_single"]
+RUNS_DIR = BASE_DIR / "runs"
+RUNS_DIR.mkdir(exist_ok=True)
 
 MEDIA_EXTS = {
     ".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v",
     ".mp3", ".m4a", ".aac", ".wav", ".flac", ".ogg",
 }
 
+YTDLP_BIN = Path("/usr/local/bin/yt-dlp") if Path("/usr/local/bin/yt-dlp").exists() else Path("/usr/bin/yt-dlp")
+
+JOBS: list[dict] = []
+
 app = Flask(__name__)
+app.secret_key = os.getenv("YTD_DASH_SECRET", "ytd-dashboard-secret")
 
 
 def fmt_size(num: int) -> str:
@@ -70,15 +79,173 @@ def safe_resolve_media(relpath: str) -> Path:
     return candidate
 
 
+def inspect_playlist(playlist_url: str, proxy: str | None) -> dict:
+    cmd = [str(YTDLP_BIN), "--flat-playlist", "--dump-single-json", "--no-warnings", playlist_url]
+    if proxy:
+        cmd.extend(["--proxy", proxy])
+
+    p = subprocess.run(cmd, cwd=BASE_DIR, capture_output=True, text=True, timeout=120)
+    if p.returncode != 0:
+        raise RuntimeError((p.stderr or p.stdout or "Failed to inspect playlist").strip())
+
+    data = json.loads(p.stdout)
+    entries = []
+    for idx, e in enumerate(data.get("entries", []) or [], start=1):
+        entries.append(
+            {
+                "idx": idx,
+                "id": e.get("id", ""),
+                "title": e.get("title") or f"Video {idx}",
+                "duration": e.get("duration"),
+                "channel": e.get("channel") or "-",
+            }
+        )
+
+    return {
+        "playlist_url": playlist_url,
+        "title": data.get("title") or "Playlist",
+        "entries": entries,
+        "proxy": proxy or "",
+    }
+
+
+def start_download_job(playlist_url: str, proxy: str | None, selected_indices: list[int] | None) -> dict:
+    ts = time.strftime("%Y%m%d-%H%M%S", time.localtime())
+    log_path = RUNS_DIR / f"download-{ts}.log"
+
+    cmd = [
+        str(YTDLP_BIN),
+        "--yes-playlist",
+        "--ignore-errors",
+        "--no-abort-on-error",
+        "--continue",
+        "--download-archive", str(BASE_DIR / "downloads" / "archive.txt"),
+        "--write-info-json",
+        "--write-thumbnail",
+        "--embed-metadata",
+        "--embed-thumbnail",
+        "--merge-output-format", "mp4",
+        "--format", "bv*+ba/b",
+        "--retries", "infinite",
+        "--fragment-retries", "infinite",
+        "--sleep-interval", "2",
+        "--max-sleep-interval", "8",
+        "--concurrent-fragments", "1",
+        "--output", str(BASE_DIR / "downloads" / "%(playlist_title|NA)s/%(playlist_index,upload_date)s - %(title)s [%(id)s].%(ext)s"),
+        playlist_url,
+    ]
+
+    if proxy:
+        cmd.extend(["--proxy", proxy])
+
+    if selected_indices:
+        idx_spec = ",".join(str(i) for i in sorted(set(selected_indices)))
+        cmd.extend(["--playlist-items", idx_spec])
+
+    with open(log_path, "w", encoding="utf-8") as lf:
+        lf.write(f"[start] {time.strftime('%Y-%m-%d %H:%M:%S')}\n")
+        lf.write("[cmd] " + " ".join(cmd) + "\n\n")
+
+    logf = open(log_path, "a", encoding="utf-8")
+    proc = subprocess.Popen(
+        cmd,
+        cwd=BASE_DIR,
+        stdout=logf,
+        stderr=subprocess.STDOUT,
+        text=True,
+        preexec_fn=os.setsid,
+    )
+
+    job = {
+        "pid": proc.pid,
+        "playlist_url": playlist_url,
+        "started": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "log_rel": str(log_path.relative_to(BASE_DIR)),
+    }
+    JOBS.insert(0, job)
+    del JOBS[20:]
+    return job
+
+
+def is_pid_running(pid: int) -> bool:
+    return Path(f"/proc/{pid}").exists()
+
+
 @app.get("/")
 def index():
     files, total_size = scan_media()
+    active_jobs = [j for j in JOBS if is_pid_running(j["pid"])]
+    recent_jobs = JOBS[:10]
     return render_template(
         "dashboard.html",
         files=files,
         total_files=len(files),
         total_size=fmt_size(total_size),
+        inspect_result=None,
+        active_jobs=active_jobs,
+        recent_jobs=recent_jobs,
     )
+
+
+@app.post("/inspect-playlist")
+def inspect_playlist_route():
+    playlist_url = (request.form.get("playlist_url") or "").strip()
+    proxy = (request.form.get("proxy") or "").strip()
+
+    if not playlist_url:
+        flash("Playlist URL wajib diisi", "error")
+        return redirect(url_for("index"))
+
+    try:
+        result = inspect_playlist(playlist_url, proxy or None)
+    except Exception as e:
+        flash(f"Inspect gagal: {e}", "error")
+        return redirect(url_for("index"))
+
+    files, total_size = scan_media()
+    active_jobs = [j for j in JOBS if is_pid_running(j["pid"])]
+    recent_jobs = JOBS[:10]
+    return render_template(
+        "dashboard.html",
+        files=files,
+        total_files=len(files),
+        total_size=fmt_size(total_size),
+        inspect_result=result,
+        active_jobs=active_jobs,
+        recent_jobs=recent_jobs,
+    )
+
+
+@app.post("/download-playlist")
+def download_playlist_route():
+    playlist_url = (request.form.get("playlist_url") or "").strip()
+    proxy = (request.form.get("proxy") or "").strip()
+    mode = (request.form.get("mode") or "selected").strip()
+
+    if not playlist_url:
+        flash("Playlist URL kosong", "error")
+        return redirect(url_for("index"))
+
+    selected_indices = [int(x) for x in request.form.getlist("selected_items") if x.isdigit()]
+    if mode == "selected" and not selected_indices:
+        flash("Pilih minimal 1 video atau pakai mode ALL", "error")
+        return redirect(url_for("index"))
+
+    job = start_download_job(
+        playlist_url=playlist_url,
+        proxy=proxy or None,
+        selected_indices=None if mode == "all" else selected_indices,
+    )
+    flash(f"Download started (PID {job['pid']}). Log: {job['log_rel']}", "success")
+    return redirect(url_for("index"))
+
+
+@app.get("/log/<path:relpath>")
+def view_log(relpath: str):
+    f = (BASE_DIR / relpath).resolve()
+    if BASE_DIR not in f.parents or not f.exists() or not f.is_file():
+        abort(404)
+    return send_file(f, mimetype="text/plain")
 
 
 @app.get("/media/<path:relpath>")
