@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 
 from flask import Flask, abort, flash, redirect, render_template, request, send_file, url_for
+import zipfile
 
 BASE_DIR = Path(__file__).resolve().parent
 SCAN_DIRS = [BASE_DIR / "downloads", BASE_DIR / "downloads_single"]
@@ -77,6 +78,22 @@ def safe_resolve_media(relpath: str) -> Path:
     if not candidate.exists() or not candidate.is_file():
         raise FileNotFoundError(relpath)
     return candidate
+
+
+def build_download_zip(relpaths: list[str]) -> Path:
+    ts = time.strftime("%Y%m%d-%H%M%S", time.localtime())
+    out_zip = RUNS_DIR / f"export-{ts}.zip"
+
+    with zipfile.ZipFile(out_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for rp in relpaths:
+            try:
+                p = safe_resolve_media(rp)
+            except Exception:
+                continue
+            arcname = str(p.relative_to(BASE_DIR))
+            zf.write(p, arcname=arcname)
+
+    return out_zip
 
 
 def inspect_playlist(playlist_url: str, proxy: str | None) -> dict:
@@ -238,6 +255,31 @@ def download_playlist_route():
     )
     flash(f"Download started (PID {job['pid']}). Log: {job['log_rel']}", "success")
     return redirect(url_for("index"))
+
+
+@app.post("/download-files")
+def download_files_route():
+    mode = (request.form.get("mode") or "selected").strip()
+
+    if mode == "all":
+        files, _ = scan_media()
+        relpaths = [f["relpath"] for f in files]
+    else:
+        relpaths = [x for x in request.form.getlist("selected_files") if x.strip()]
+
+    if not relpaths:
+        flash("Pilih file dulu (atau pakai Download ALL)", "error")
+        return redirect(url_for("index"))
+
+    if len(relpaths) == 1:
+        try:
+            return send_file(safe_resolve_media(relpaths[0]), as_attachment=True)
+        except Exception:
+            flash("File tidak valid", "error")
+            return redirect(url_for("index"))
+
+    out_zip = build_download_zip(relpaths)
+    return send_file(out_zip, as_attachment=True, download_name=out_zip.name)
 
 
 @app.get("/log/<path:relpath>")

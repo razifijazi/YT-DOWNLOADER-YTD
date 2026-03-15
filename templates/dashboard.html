@@ -127,31 +127,42 @@
   </div>
 
   <div class="card">
-    <table id="tbl">
-      <thead>
-        <tr>
-          <th>File</th>
-          <th>Size</th>
-          <th>Updated</th>
-          <th>Folder</th>
-          <th>Play</th>
-        </tr>
-      </thead>
-      <tbody>
-      {% for f in files %}
-        <tr data-search="{{ (f.name + ' ' + f.folder)|lower }}">
-          <td>
-            <div><b>{{ f.name }}</b></div>
-            <div class="muted">.{{ f.ext }}</div>
-          </td>
-          <td>{{ f.size }}</td>
-          <td>{{ f.updated }}</td>
-          <td class="mono">{{ f.folder }}</td>
-          <td><button class="btn mini" onclick='playMedia({{ f.relpath|tojson }}, {{ f.name|tojson }})'>Play</button></td>
-        </tr>
-      {% endfor %}
-      </tbody>
-    </table>
+    <form method="post" action="/download-files">
+      <div class="row" style="margin-bottom:10px">
+        <button class="btn ok" type="submit" name="mode" value="selected">Download selected</button>
+        <button class="btn" type="submit" name="mode" value="all">Download ALL (ZIP)</button>
+        <button class="btn mini" type="button" id="selectFileAllBtn">Select all</button>
+        <button class="btn mini" type="button" id="clearFileAllBtn">Clear</button>
+      </div>
+
+      <table id="tbl">
+        <thead>
+          <tr>
+            <th></th>
+            <th>File</th>
+            <th>Size</th>
+            <th>Updated</th>
+            <th>Folder</th>
+            <th>Play</th>
+          </tr>
+        </thead>
+        <tbody>
+        {% for f in files %}
+          <tr data-search="{{ (f.name + ' ' + f.folder)|lower }}">
+            <td><input type="checkbox" class="file-check" name="selected_files" value="{{ f.relpath }}" /></td>
+            <td>
+              <div><b>{{ f.name }}</b></div>
+              <div class="muted">.{{ f.ext }}</div>
+            </td>
+            <td>{{ f.size }}</td>
+            <td>{{ f.updated }}</td>
+            <td class="mono">{{ f.folder }}</td>
+            <td><button class="btn mini" type="button" onclick='playMedia({{ f.relpath|tojson }}, {{ f.name|tojson }})'>Play</button></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </form>
   </div>
 </div>
 
@@ -183,6 +194,13 @@
   });
   document.getElementById('clearAllBtn')?.addEventListener('click', () => {
     document.querySelectorAll('.item-check').forEach(c => c.checked = false);
+  });
+
+  document.getElementById('selectFileAllBtn')?.addEventListener('click', () => {
+    document.querySelectorAll('.file-check').forEach(c => c.checked = true);
+  });
+  document.getElementById('clearFileAllBtn')?.addEventListener('click', () => {
+    document.querySelectorAll('.file-check').forEach(c => c.checked = false);
   });
 </script>
 </body>
