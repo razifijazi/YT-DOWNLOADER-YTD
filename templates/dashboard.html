@@ -125,6 +125,19 @@
         {% for j in recent_jobs %}
           <div class="mono" style="margin-bottom:6px">PID {{ j.pid }} • <a href="/log/{{ j.log_rel }}" target="_blank">{{ j.log_rel }}</a></div>
         {% endfor %}
+
+        <div style="margin-top:12px">
+          <div class="muted" style="margin-bottom:6px">Realtime logs</div>
+          <div class="row" style="margin-bottom:8px">
+            <select id="liveLogSelect" style="min-width:280px">
+              {% for j in recent_jobs %}
+                <option value="{{ j.log_rel }}">PID {{ j.pid }} • {{ j.log_rel }}</option>
+              {% endfor %}
+            </select>
+            <button type="button" class="btn mini" id="liveLogRefreshBtn">Refresh</button>
+          </div>
+          <pre id="liveLogBox" style="max-height:280px;overflow:auto;background:#0e141d;border:1px solid #2a3340;border-radius:10px;padding:10px;margin:0;font-size:12px;line-height:1.35">(no logs)</pre>
+        </div>
       {% endif %}
     </div>
 
@@ -216,6 +229,31 @@
   document.getElementById('clearFileAllBtn')?.addEventListener('click', () => {
     document.querySelectorAll('.file-check').forEach(c => c.checked = false);
   });
+
+  const liveLogSelect = document.getElementById('liveLogSelect');
+  const liveLogBox = document.getElementById('liveLogBox');
+  const liveLogRefreshBtn = document.getElementById('liveLogRefreshBtn');
+
+  async function refreshLiveLog(){
+    if(!liveLogSelect || !liveLogBox) return;
+    const path = liveLogSelect.value;
+    if(!path){ liveLogBox.textContent='(no logs)'; return; }
+    try {
+      const r = await fetch('/log-tail?path=' + encodeURIComponent(path) + '&limit=220');
+      const j = await r.json();
+      const text = (j.lines || []).join('\n') || '(no logs yet)';
+      const atBottom = Math.abs(liveLogBox.scrollTop + liveLogBox.clientHeight - liveLogBox.scrollHeight) < 20;
+      liveLogBox.textContent = text;
+      if(atBottom) liveLogBox.scrollTop = liveLogBox.scrollHeight;
+    } catch {
+      liveLogBox.textContent = '(failed to load logs)';
+    }
+  }
+
+  liveLogSelect?.addEventListener('change', refreshLiveLog);
+  liveLogRefreshBtn?.addEventListener('click', refreshLiveLog);
+  setInterval(refreshLiveLog, 2000);
+  refreshLiveLog();
 </script>
 </body>
 </html>

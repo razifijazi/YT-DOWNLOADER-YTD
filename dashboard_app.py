@@ -8,7 +8,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from flask import Flask, abort, flash, redirect, render_template, request, send_file, url_for
+from flask import Flask, abort, flash, jsonify, redirect, render_template, request, send_file, url_for
 import zipfile
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -209,6 +209,7 @@ def start_download_job(
         "--sleep-interval", "2",
         "--max-sleep-interval", "8",
         "--concurrent-fragments", "1",
+        "--js-runtimes", "node:/usr/bin/node",
         "--output", str(BASE_DIR / "downloads" / "%(playlist_title|NA)s/%(playlist_index,upload_date)s - %(title)s [%(id)s].%(ext)s"),
         playlist_url,
     ]
@@ -250,6 +251,15 @@ def start_download_job(
 
 def is_pid_running(pid: int) -> bool:
     return Path(f"/proc/{pid}").exists()
+
+
+def tail_lines(file_path: Path, limit: int = 200) -> list[str]:
+    try:
+        with open(file_path, "r", encoding="utf-8", errors="replace") as f:
+            lines = f.readlines()
+        return [x.rstrip("\n") for x in lines[-limit:]]
+    except Exception:
+        return []
 
 
 @app.get("/")
@@ -391,6 +401,24 @@ def view_log(relpath: str):
     if BASE_DIR not in f.parents or not f.exists() or not f.is_file():
         abort(404)
     return send_file(f, mimetype="text/plain")
+
+
+@app.get("/log-tail")
+def log_tail_api():
+    relpath = (request.args.get("path") or "").strip()
+    try:
+        limit = max(20, min(600, int(request.args.get("limit", "200"))))
+    except Exception:
+        limit = 200
+
+    if not relpath:
+        return jsonify({"lines": []})
+
+    f = (BASE_DIR / relpath).resolve()
+    if BASE_DIR not in f.parents or not f.exists() or not f.is_file():
+        return jsonify({"lines": []})
+
+    return jsonify({"lines": tail_lines(f, limit=limit)})
 
 
 @app.get("/media/<path:relpath>")
