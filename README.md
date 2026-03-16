@@ -14,6 +14,22 @@ Web + script toolkit to download YouTube content (playlist or single video), wit
 
 ---
 
+## Quick Install (One Command)
+
+If repo is already cloned into `/opt/YT-DOWNLOADER-YTD`:
+
+```bash
+sudo bash /opt/YT-DOWNLOADER-YTD/install.sh
+```
+
+With VMess auto-setup:
+
+```bash
+sudo VMESS_URI='vmess://YOUR_BASE64_JSON' ALLOW_INSECURE=true bash /opt/YT-DOWNLOADER-YTD/install.sh
+```
+
+---
+
 ## 1) Requirements
 
 On Ubuntu/Debian VPS:
