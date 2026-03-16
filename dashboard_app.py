@@ -15,6 +15,7 @@ BASE_DIR = Path(__file__).resolve().parent
 SCAN_DIRS = [BASE_DIR / "downloads", BASE_DIR / "downloads_single"]
 RUNS_DIR = BASE_DIR / "runs"
 RUNS_DIR.mkdir(exist_ok=True)
+COOKIE_STORE_FILE = BASE_DIR / "cookie_store.json"
 
 MEDIA_EXTS = {
     ".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v",
@@ -38,6 +39,25 @@ def fmt_size(num: int) -> str:
         value /= 1024
         idx += 1
     return f"{value:.2f} {units[idx]}"
+
+
+def load_cookie_store() -> dict:
+    try:
+        if COOKIE_STORE_FILE.exists():
+            data = json.loads(COOKIE_STORE_FILE.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
+    except Exception:
+        pass
+    return {"cookie_json": ""}
+
+
+def save_cookie_store(cookie_json: str) -> None:
+    payload = {
+        "cookie_json": cookie_json or "",
+        "updated_at": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime()),
+    }
+    COOKIE_STORE_FILE.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 def scan_media() -> tuple[list[dict], int]:
@@ -267,6 +287,7 @@ def index():
     files, total_size = scan_media()
     active_jobs = [j for j in JOBS if is_pid_running(j["pid"])]
     recent_jobs = JOBS[:10]
+    cookie_store = load_cookie_store()
     return render_template(
         "dashboard.html",
         files=files,
@@ -274,10 +295,30 @@ def index():
         total_size=fmt_size(total_size),
         inspect_result=None,
         default_proxy=DEFAULT_PROXY,
-        default_cookie_json="",
+        default_cookie_json=(cookie_store.get("cookie_json") or ""),
         active_jobs=active_jobs,
         recent_jobs=recent_jobs,
     )
+
+
+@app.post("/save-cookies")
+def save_cookies_route():
+    cookie_json = (request.form.get("cookie_json") or "").strip()
+    if not cookie_json:
+        flash("Cookie JSON kosong", "error")
+        return redirect(url_for("index"))
+
+    try:
+        # validate structure before save
+        tmp = build_cookies_file_from_json(cookie_json)
+        if tmp and tmp.exists():
+            tmp.unlink(missing_ok=True)
+        save_cookie_store(cookie_json)
+        flash("Cookie JSON berhasil disimpan", "success")
+    except Exception as e:
+        flash(f"Cookie JSON invalid: {e}", "error")
+
+    return redirect(url_for("index"))
 
 
 @app.post("/inspect-playlist")
@@ -285,6 +326,8 @@ def inspect_playlist_route():
     playlist_url = (request.form.get("playlist_url") or "").strip()
     proxy = (request.form.get("proxy") or "").strip() or DEFAULT_PROXY
     cookie_json = (request.form.get("cookie_json") or "").strip()
+    if not cookie_json:
+        cookie_json = (load_cookie_store().get("cookie_json") or "").strip()
 
     if not playlist_url:
         flash("Playlist URL wajib diisi", "error")
@@ -319,6 +362,8 @@ def download_playlist_route():
     playlist_url = (request.form.get("playlist_url") or "").strip()
     proxy = (request.form.get("proxy") or "").strip() or DEFAULT_PROXY
     cookie_json = (request.form.get("cookie_json") or "").strip()
+    if not cookie_json:
+        cookie_json = (load_cookie_store().get("cookie_json") or "").strip()
     mode = (request.form.get("mode") or "selected").strip()
 
     if not playlist_url:

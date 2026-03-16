@@ -56,9 +56,10 @@
     <h3 style="margin-top:0">Download Playlist (select items or all)</h3>
     <form method="post" action="/inspect-playlist">
       <div class="row">
-        <input type="text" name="playlist_url" placeholder="https://www.youtube.com/playlist?list=..." required value="{{ inspect_result.playlist_url if inspect_result else '' }}" />
+        <input type="text" name="playlist_url" placeholder="https://www.youtube.com/playlist?list=..." value="{{ inspect_result.playlist_url if inspect_result else '' }}" />
         <input type="text" name="proxy" placeholder="socks5://127.0.0.1:10808" value="{{ inspect_result.proxy if inspect_result else default_proxy }}" />
         <button class="btn" type="submit">Inspect Playlist</button>
+        <button class="btn mini" type="submit" formaction="/save-cookies" formmethod="post">Save Cookies JSON</button>
       </div>
       <div style="margin-top:10px">
         <div class="muted" style="margin-bottom:6px">Cookies JSON (opsional, untuk bypass sign-in/bot check)</div>
