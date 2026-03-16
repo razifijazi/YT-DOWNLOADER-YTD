@@ -1,56 +1,39 @@
-# ytd - YouTube Playlist Downloader
+# YT-DOWNLOADER-YTD
 
-Project ini buat download **semua video dalam playlist** secara otomatis pakai `yt-dlp`.
+Web + script toolkit to download YouTube content (playlist or single video), with optional VMess/V2Ray proxy support.
 
-## 1) Install dependency (Ubuntu/Debian)
+## Features
+
+- Download full playlist or selected playlist items
+- Download single video from the same dashboard form
+- In-dashboard job list + stop running job
+- Realtime logs in dashboard
+- File manager (preview, download selected/all ZIP, delete selected)
+- Optional cookies JSON support (for bot-check / restricted pages)
+- VMess/Xray management tab (save URI, restart service)
+
+---
+
+## 1) Requirements
+
+On Ubuntu/Debian VPS:
 
 ```bash
 sudo apt update
-sudo apt install -y ffmpeg python3-pip
-python3 -m pip install -U yt-dlp
+sudo apt install -y python3 python3-venv ffmpeg curl
 ```
 
-> Kalau `yt-dlp` tidak masuk PATH, jalankan pakai: `python3 -m yt_dlp`
-
-## 2) Download satu playlist
+Install latest `yt-dlp`:
 
 ```bash
-cd /root/.openclaw/workspace/ytd
-./download_playlist.sh "https://www.youtube.com/playlist?list=YOUR_LIST_ID"
+sudo curl -L https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp
+sudo chmod a+rx /usr/local/bin/yt-dlp
+yt-dlp --version
 ```
 
-Output default ada di folder `./downloads`.
+---
 
-## 3) Pakai proxy (contoh V2Ray/VMess local)
-
-Kalau V2Ray kamu expose local SOCKS (misal `127.0.0.1:10808`):
-
-```bash
-export YTD_PROXY="socks5://127.0.0.1:10808"
-./download_playlist.sh "https://www.youtube.com/playlist?list=YOUR_LIST_ID"
-```
-
-## 4) Sync banyak playlist sekaligus
-
-Isi `playlists.txt` (1 URL per baris):
-
-```txt
-https://www.youtube.com/playlist?list=AAA
-https://www.youtube.com/playlist?list=BBB
-# baris komentar diawali #
-```
-
-Lalu jalankan:
-
-```bash
-./sync_all.sh
-```
-
-## Dashboard hasil download
-
-Aku tambahin dashboard ringan untuk lihat hasil download + ukuran file + play langsung.
-
-Run:
+## 2) Run Dashboard
 
 ```bash
 cd /root/.openclaw/workspace/ytd
@@ -59,33 +42,133 @@ python3 -m venv .venv
 ./.venv/bin/python dashboard_app.py
 ```
 
-Akses:
+Open:
+
 - `http://IP_VPS:8030`
 
-Fitur:
-- list file dari `downloads/` dan `downloads_single/`
-- tampil ukuran file + waktu update + folder
-- search cepat
-- klik **Play** untuk preview video/audio
+---
 
-## 5) Opsi penting
+## 3) (Recommended) Run as systemd service
 
-Env vars yang didukung:
+Create `/etc/systemd/system/ytd-dashboard.service`:
 
-- `YTD_PROXY` → contoh `socks5://127.0.0.1:10808`
-- `YTD_OUTPUT_DIR` → default `./downloads`
-- `YTD_COOKIES` → path cookies.txt (buat konten age-restricted/member-only kalau kamu punya hak akses)
-- `YTD_SLEEP_MIN` / `YTD_SLEEP_MAX` → jeda random antar request
+```ini
+[Unit]
+Description=YTD Dashboard
+After=network.target
 
-Contoh:
+[Service]
+Type=simple
+WorkingDirectory=/root/.openclaw/workspace/ytd
+ExecStart=/root/.openclaw/workspace/ytd/.venv/bin/python /root/.openclaw/workspace/ytd/dashboard_app.py
+Restart=always
+RestartSec=2
+Environment=YTD_DASH_HOST=0.0.0.0
+Environment=YTD_DASH_PORT=8030
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Enable + start:
 
 ```bash
-export YTD_OUTPUT_DIR="/data/ytd"
-export YTD_SLEEP_MIN=3
-export YTD_SLEEP_MAX=10
+sudo systemctl daemon-reload
+sudo systemctl enable --now ytd-dashboard
+sudo systemctl status ytd-dashboard
+```
+
+---
+
+## 4) How to use VMess (Xray)
+
+If you want downloads through VMess/V2Ray, install Xray client and expose local SOCKS `127.0.0.1:10808`.
+
+### Install Xray
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/XTLS/Xray-install/main/install-release.sh -o /tmp/install-xray.sh
+sudo bash /tmp/install-xray.sh install
+```
+
+### Configure VMess
+
+You have 2 options:
+
+1. **From Dashboard VMess tab** (recommended)
+   - Paste full `vmess://...`
+   - Click **Save VMess & Restart Xray**
+
+2. **Manual config file**
+   - Edit: `/usr/local/etc/xray/config.json`
+
+### Start/enable Xray
+
+```bash
+sudo systemctl enable --now xray
+sudo systemctl status xray
+```
+
+### Verify proxy works
+
+```bash
+# VPS public IP
+curl -s https://api.ipify.org ; echo
+
+# IP via VMess SOCKS
+curl --socks5-hostname 127.0.0.1:10808 -s https://api.ipify.org ; echo
+```
+
+If the IP is different, VMess proxy is active.
+
+---
+
+## 5) Cookies JSON format (optional)
+
+You can paste cookies JSON in dashboard and save it. Supported input:
+
+- array of cookies, or
+- object with `cookies` key
+
+Example:
+
+```json
+[
+  {
+    "domain": ".youtube.com",
+    "name": "SID",
+    "value": "...",
+    "path": "/",
+    "secure": true,
+    "expirationDate": 1893456000
+  }
+]
+```
+
+---
+
+## 6) CLI scripts (optional)
+
+Playlist:
+
+```bash
+cd /root/.openclaw/workspace/ytd
+export YTD_PROXY="socks5://127.0.0.1:10808"   # optional
 ./download_playlist.sh "https://www.youtube.com/playlist?list=YOUR_LIST_ID"
 ```
 
-## Catatan
+Single video:
 
-Gunakan sesuai Terms of Service platform dan hak cipta konten.
+```bash
+cd /root/.openclaw/workspace/ytd
+export YTD_PROXY="socks5://127.0.0.1:10808"   # optional
+./download_one.sh "https://www.youtube.com/watch?v=VIDEO_ID"
+```
+
+---
+
+## Notes
+
+- Keep private data (cookies/token/vmess account) out of Git.
+- This repo ignores runtime + local secret files via `.gitignore`.
+- Use content responsibly and follow platform ToS/copyright rules.

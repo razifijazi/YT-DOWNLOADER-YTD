@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+*.pyc
+
+# Runtime / logs
+*.log
+runs/
+
+# Downloaded media
+downloads/
+downloads_single/
+single-test/
+
+# Local secrets/config
+tokens.txt
+cookie_store.json
+vmess_store.json
