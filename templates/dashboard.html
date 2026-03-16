@@ -45,6 +45,7 @@
     <div>
       <h2 style="margin:0 0 6px 0">YTD Download Dashboard</h2>
       <div class="muted">Total file: <b>{{ total_files }}</b> • Total size: <b>{{ total_size }}</b></div>
+      <div class="muted">Storage: free <b>{{ storage.free }}</b> • used {{ storage.used }} ({{ storage.used_pct }}) • total {{ storage.total }}</div>
     </div>
     <input id="q" placeholder="Search filename / folder..." style="min-width:320px" />
   </div>

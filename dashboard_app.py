@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import shutil
 import signal
 import subprocess
 import time
@@ -42,6 +43,17 @@ def fmt_size(num: int) -> str:
         value /= 1024
         idx += 1
     return f"{value:.2f} {units[idx]}"
+
+
+def get_storage_stats(path: Path = BASE_DIR) -> dict:
+    total, used, free = shutil.disk_usage(path)
+    pct = (used / total * 100.0) if total else 0.0
+    return {
+        "total": fmt_size(total),
+        "used": fmt_size(used),
+        "free": fmt_size(free),
+        "used_pct": f"{pct:.1f}%",
+    }
 
 
 def load_cookie_store() -> dict:
@@ -386,11 +398,13 @@ def index():
     recent_jobs = JOBS[:10]
     cookie_store = load_cookie_store()
     vmess_store = load_vmess_store()
+    storage = get_storage_stats(BASE_DIR)
     return render_template(
         "dashboard.html",
         files=files,
         total_files=len(files),
         total_size=fmt_size(total_size),
+        storage=storage,
         inspect_result=None,
         default_proxy=DEFAULT_PROXY,
         default_cookie_json=(cookie_store.get("cookie_json") or ""),
@@ -488,11 +502,13 @@ def inspect_playlist_route():
     active_jobs = [j for j in JOBS if is_pid_running(j["pid"])]
     recent_jobs = JOBS[:10]
     vmess_store = load_vmess_store()
+    storage = get_storage_stats(BASE_DIR)
     return render_template(
         "dashboard.html",
         files=files,
         total_files=len(files),
         total_size=fmt_size(total_size),
+        storage=storage,
         inspect_result=result,
         default_proxy=DEFAULT_PROXY,
         default_cookie_json=cookie_json,
