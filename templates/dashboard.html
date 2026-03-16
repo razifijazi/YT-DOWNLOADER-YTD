@@ -31,6 +31,11 @@
     .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
     .playlist-box{max-height:380px;overflow:auto;border:1px solid #233041;border-radius:10px}
     video{width:100%;max-height:65vh;background:#000;border-radius:10px}
+    .tabs{display:flex;gap:8px;margin-top:14px}
+    .tabbtn{background:#111721;border:1px solid #2a3340;color:#cfe0f1;padding:8px 12px;border-radius:10px;cursor:pointer;font-weight:700}
+    .tabbtn.active{background:#4f8cff;border-color:#4f8cff;color:#fff}
+    .tabpanel{display:none}
+    .tabpanel.active{display:block}
     @media(max-width:900px){.grid2{grid-template-columns:1fr}.row input[type="text"]{min-width:100%}}
   </style>
 </head>
@@ -52,6 +57,12 @@
     {% endif %}
   {% endwith %}
 
+  <div class="tabs">
+    <button class="tabbtn active" type="button" data-tab="downloader">Downloader</button>
+    <button class="tabbtn" type="button" data-tab="vmess">VMess</button>
+  </div>
+
+  <section id="tab-vmess" class="tabpanel">
   <div class="card">
     <h3 style="margin-top:0">VMess / Xray Settings</h3>
     <div class="row" style="margin-bottom:10px">
@@ -69,7 +80,9 @@
       </div>
     </form>
   </div>
+  </section>
 
+  <section id="tab-downloader" class="tabpanel active">
   <div class="card">
     <h3 style="margin-top:0">Download Playlist (select items or all)</h3>
     <form method="post" action="/inspect-playlist">
@@ -211,11 +224,28 @@
       </table>
     </form>
   </div>
+  </section>
 </div>
 
 <script>
   const q = document.getElementById('q');
   const rows = [...document.querySelectorAll('#tbl tbody tr')];
+  const tabButtons = [...document.querySelectorAll('.tabbtn')];
+  const tabPanels = {
+    downloader: document.getElementById('tab-downloader'),
+    vmess: document.getElementById('tab-vmess')
+  };
+
+  function setTab(name){
+    tabButtons.forEach(btn => btn.classList.toggle('active', btn.dataset.tab === name));
+    Object.entries(tabPanels).forEach(([k, el]) => {
+      if(!el) return;
+      el.classList.toggle('active', k === name);
+    });
+    if (q) q.style.display = name === 'downloader' ? '' : 'none';
+  }
+
+  tabButtons.forEach(btn => btn.addEventListener('click', () => setTab(btn.dataset.tab)));
   q?.addEventListener('input', () => {
     const k = (q.value || '').toLowerCase().trim();
     rows.forEach(r => {
@@ -274,6 +304,7 @@
   liveLogRefreshBtn?.addEventListener('click', refreshLiveLog);
   setInterval(refreshLiveLog, 2000);
   refreshLiveLog();
+  setTab('downloader');
 </script>
 </body>
 </html>
