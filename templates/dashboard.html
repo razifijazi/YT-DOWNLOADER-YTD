@@ -158,6 +158,7 @@
       <div class="row" style="margin-bottom:10px">
         <button class="btn ok" type="submit" name="mode" value="selected">Download selected</button>
         <button class="btn" type="submit" name="mode" value="all">Download ALL (ZIP)</button>
+        <button class="btn mini" type="submit" formaction="/delete-files" formmethod="post" onclick="return confirm('Hapus file terpilih dari VPS?');" style="background:#ff6b6b">Delete selected</button>
         <button class="btn mini" type="button" id="selectFileAllBtn">Select all</button>
         <button class="btn mini" type="button" id="clearFileAllBtn">Clear</button>
       </div>

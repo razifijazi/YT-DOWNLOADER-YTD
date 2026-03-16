@@ -395,6 +395,30 @@ def download_files_route():
     return send_file(out_zip, as_attachment=True, download_name=out_zip.name)
 
 
+@app.post("/delete-files")
+def delete_files_route():
+    relpaths = [x for x in request.form.getlist("selected_files") if x.strip()]
+    if not relpaths:
+        flash("Pilih file yang mau dihapus dulu", "error")
+        return redirect(url_for("index"))
+
+    deleted = 0
+    failed = 0
+    for rp in relpaths:
+        try:
+            p = safe_resolve_media(rp)
+            p.unlink(missing_ok=False)
+            deleted += 1
+        except Exception:
+            failed += 1
+
+    if deleted:
+        flash(f"Berhasil hapus {deleted} file dari VPS", "success")
+    if failed:
+        flash(f"{failed} file gagal dihapus", "error")
+    return redirect(url_for("index"))
+
+
 @app.get("/log/<path:relpath>")
 def view_log(relpath: str):
     f = (BASE_DIR / relpath).resolve()
