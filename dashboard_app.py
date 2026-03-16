@@ -378,6 +378,55 @@ def start_download_job(
     return job
 
 
+def start_single_download_job(video_url: str, proxy: str | None, cookies_file: Path | None = None) -> dict:
+    ts = time.strftime("%Y%m%d-%H%M%S", time.localtime())
+    log_path = RUNS_DIR / f"download-single-{ts}.log"
+
+    cmd = [
+        str(YTDLP_BIN),
+        "--no-playlist",
+        "--continue",
+        "--retries", "infinite",
+        "--fragment-retries", "infinite",
+        "--concurrent-fragments", "1",
+        "--format", "bv*+ba/b",
+        "--merge-output-format", "mp4",
+        "--js-runtimes", "node:/usr/bin/node",
+        "--output", str(BASE_DIR / "downloads_single" / "%(title)s [%(id)s].%(ext)s"),
+        video_url,
+    ]
+
+    if proxy:
+        cmd.extend(["--proxy", proxy])
+    if cookies_file:
+        cmd.extend(["--cookies", str(cookies_file)])
+
+    with open(log_path, "w", encoding="utf-8") as lf:
+        lf.write(f"[start] {time.strftime('%Y-%m-%d %H:%M:%S')}\n")
+        lf.write("[cmd] " + " ".join(cmd) + "\n\n")
+
+    logf = open(log_path, "a", encoding="utf-8")
+    proc = subprocess.Popen(
+        cmd,
+        cwd=BASE_DIR,
+        stdout=logf,
+        stderr=subprocess.STDOUT,
+        text=True,
+        preexec_fn=os.setsid,
+    )
+
+    job = {
+        "pid": proc.pid,
+        "playlist_url": video_url,
+        "started": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "log_rel": str(log_path.relative_to(BASE_DIR)),
+        "cookies": bool(cookies_file),
+    }
+    JOBS.insert(0, job)
+    del JOBS[20:]
+    return job
+
+
 def is_pid_running(pid: int) -> bool:
     return Path(f"/proc/{pid}").exists()
 
@@ -518,6 +567,29 @@ def inspect_playlist_route():
         active_jobs=active_jobs,
         recent_jobs=recent_jobs,
     )
+
+
+@app.post("/download-single")
+def download_single_route():
+    video_url = (request.form.get("video_url") or "").strip()
+    proxy = (request.form.get("proxy") or "").strip() or DEFAULT_PROXY
+    cookie_json = (request.form.get("cookie_json") or "").strip()
+    if not cookie_json:
+        cookie_json = (load_cookie_store().get("cookie_json") or "").strip()
+
+    if not video_url:
+        flash("Video URL kosong", "error")
+        return redirect(url_for("index"))
+
+    try:
+        cookies_file = build_cookies_file_from_json(cookie_json) if cookie_json else None
+    except Exception as e:
+        flash(f"Cookies invalid: {e}", "error")
+        return redirect(url_for("index"))
+
+    job = start_single_download_job(video_url=video_url, proxy=proxy or None, cookies_file=cookies_file)
+    flash(f"Single download started (PID {job['pid']}). Log: {job['log_rel']}", "success")
+    return redirect(url_for("index"))
 
 
 @app.post("/download-playlist")

@@ -85,6 +85,21 @@
 
   <section id="tab-downloader" class="tabpanel active">
   <div class="card">
+    <h3 style="margin-top:0">Download Single Video</h3>
+    <form method="post" action="/download-single">
+      <div class="row">
+        <input type="text" name="video_url" placeholder="https://www.youtube.com/watch?v=..." />
+        <input type="text" name="proxy" placeholder="socks5://127.0.0.1:10808" value="{{ inspect_result.proxy if inspect_result else default_proxy }}" />
+        <button class="btn ok" type="submit">Start Single Download</button>
+      </div>
+      <div style="margin-top:10px">
+        <div class="muted" style="margin-bottom:6px">Cookies JSON (optional)</div>
+        <textarea name="cookie_json" placeholder='[{"domain":".youtube.com","name":"SID","value":"..."}]'>{{ inspect_result.cookie_json if inspect_result else default_cookie_json }}</textarea>
+      </div>
+    </form>
+  </div>
+
+  <div class="card">
     <h3 style="margin-top:0">Download Playlist (select items or all)</h3>
     <form method="post" action="/inspect-playlist">
       <div class="row">
