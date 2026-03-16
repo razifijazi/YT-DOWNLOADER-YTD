@@ -53,6 +53,24 @@
   {% endwith %}
 
   <div class="card">
+    <h3 style="margin-top:0">VMess / Xray Settings</h3>
+    <div class="row" style="margin-bottom:10px">
+      <span class="badge {{ 'run' if xray_status=='active' else '' }}">xray: {{ xray_status }}</span>
+      <form method="post" action="/xray-action" style="display:inline"><input type="hidden" name="action" value="start" /><button class="btn mini" type="submit">Start</button></form>
+      <form method="post" action="/xray-action" style="display:inline"><input type="hidden" name="action" value="restart" /><button class="btn mini" type="submit">Restart</button></form>
+      <form method="post" action="/xray-action" style="display:inline" onsubmit="return confirm('Stop xray?');"><input type="hidden" name="action" value="stop" /><button class="btn mini" style="background:#ff6b6b" type="submit">Stop</button></form>
+    </div>
+    <form method="post" action="/save-vmess">
+      <div class="muted" style="margin-bottom:6px">Paste VMess URI</div>
+      <textarea name="vmess_uri" placeholder="vmess://...">{{ default_vmess_uri }}</textarea>
+      <div class="row" style="margin-top:8px">
+        <label><input type="checkbox" name="allow_insecure" {{ 'checked' if default_allow_insecure else '' }} /> allowInsecure TLS (untuk cert mismatch)</label>
+        <button class="btn" type="submit">Save VMess & Restart Xray</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="card">
     <h3 style="margin-top:0">Download Playlist (select items or all)</h3>
     <form method="post" action="/inspect-playlist">
       <div class="row">

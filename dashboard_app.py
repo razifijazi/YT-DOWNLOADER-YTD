@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import base64
 import json
 import os
 import signal
@@ -16,6 +17,8 @@ SCAN_DIRS = [BASE_DIR / "downloads", BASE_DIR / "downloads_single"]
 RUNS_DIR = BASE_DIR / "runs"
 RUNS_DIR.mkdir(exist_ok=True)
 COOKIE_STORE_FILE = BASE_DIR / "cookie_store.json"
+VMESS_STORE_FILE = BASE_DIR / "vmess_store.json"
+XRAY_CONFIG_PATH = Path("/usr/local/etc/xray/config.json")
 
 MEDIA_EXTS = {
     ".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v",
@@ -58,6 +61,100 @@ def save_cookie_store(cookie_json: str) -> None:
         "updated_at": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime()),
     }
     COOKIE_STORE_FILE.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def load_vmess_store() -> dict:
+    try:
+        if VMESS_STORE_FILE.exists():
+            data = json.loads(VMESS_STORE_FILE.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
+    except Exception:
+        pass
+    return {"vmess_uri": "", "allow_insecure": True}
+
+
+def save_vmess_store(vmess_uri: str, allow_insecure: bool) -> None:
+    payload = {
+        "vmess_uri": vmess_uri or "",
+        "allow_insecure": bool(allow_insecure),
+        "updated_at": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime()),
+    }
+    VMESS_STORE_FILE.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def decode_vmess_uri(vmess_uri: str) -> dict:
+    raw = (vmess_uri or "").strip()
+    if not raw.startswith("vmess://"):
+        raise ValueError("Harus format vmess://")
+    b64 = raw[len("vmess://"):].strip()
+    padding = "=" * ((4 - len(b64) % 4) % 4)
+    try:
+        decoded = base64.b64decode((b64 + padding).encode("utf-8")).decode("utf-8")
+        conf = json.loads(decoded)
+    except Exception as e:
+        raise ValueError(f"Gagal decode vmess uri: {e}")
+
+    required = ["add", "port", "id", "net", "path", "host", "tls"]
+    for k in required:
+        if k not in conf:
+            raise ValueError(f"Field vmess kurang: {k}")
+    return conf
+
+
+def build_xray_config_from_vmess(conf: dict, allow_insecure: bool) -> dict:
+    return {
+        "log": {"loglevel": "warning"},
+        "inbounds": [
+            {
+                "tag": "socks-in",
+                "listen": "127.0.0.1",
+                "port": 10808,
+                "protocol": "socks",
+                "settings": {"udp": True},
+            }
+        ],
+        "outbounds": [
+            {
+                "tag": "proxy",
+                "protocol": "vmess",
+                "settings": {
+                    "vnext": [
+                        {
+                            "address": str(conf.get("add")),
+                            "port": int(conf.get("port")),
+                            "users": [
+                                {
+                                    "id": str(conf.get("id")),
+                                    "alterId": int(conf.get("aid", 0) or 0),
+                                    "security": "auto",
+                                }
+                            ],
+                        }
+                    ]
+                },
+                "streamSettings": {
+                    "network": str(conf.get("net", "ws")),
+                    "security": "tls" if str(conf.get("tls", "")).lower() == "tls" else "none",
+                    "tlsSettings": {
+                        "serverName": str(conf.get("host") or conf.get("add")),
+                        "allowInsecure": bool(allow_insecure),
+                    },
+                    "wsSettings": {
+                        "path": str(conf.get("path") or "/"),
+                        "headers": {
+                            "Host": str(conf.get("host") or conf.get("add")),
+                        },
+                    },
+                },
+            }
+        ],
+    }
+
+
+def get_service_state(name: str) -> str:
+    p = subprocess.run(["systemctl", "is-active", name], capture_output=True, text=True)
+    return (p.stdout or p.stderr).strip() or "unknown"
 
 
 def scan_media() -> tuple[list[dict], int]:
@@ -288,6 +385,7 @@ def index():
     active_jobs = [j for j in JOBS if is_pid_running(j["pid"])]
     recent_jobs = JOBS[:10]
     cookie_store = load_cookie_store()
+    vmess_store = load_vmess_store()
     return render_template(
         "dashboard.html",
         files=files,
@@ -296,6 +394,9 @@ def index():
         inspect_result=None,
         default_proxy=DEFAULT_PROXY,
         default_cookie_json=(cookie_store.get("cookie_json") or ""),
+        default_vmess_uri=(vmess_store.get("vmess_uri") or ""),
+        default_allow_insecure=bool(vmess_store.get("allow_insecure", True)),
+        xray_status=get_service_state("xray"),
         active_jobs=active_jobs,
         recent_jobs=recent_jobs,
     )
@@ -317,6 +418,48 @@ def save_cookies_route():
         flash("Cookie JSON berhasil disimpan", "success")
     except Exception as e:
         flash(f"Cookie JSON invalid: {e}", "error")
+
+    return redirect(url_for("index"))
+
+
+@app.post("/xray-action")
+def xray_action_route():
+    action = (request.form.get("action") or "").strip().lower()
+    if action not in {"start", "stop", "restart"}:
+        flash("Aksi xray tidak valid", "error")
+        return redirect(url_for("index"))
+
+    p = subprocess.run(["systemctl", action, "xray"], capture_output=True, text=True)
+    if p.returncode == 0:
+        flash(f"xray {action}: OK", "success")
+    else:
+        flash(f"xray {action} gagal: {(p.stderr or p.stdout).strip()}", "error")
+    return redirect(url_for("index"))
+
+
+@app.post("/save-vmess")
+def save_vmess_route():
+    vmess_uri = (request.form.get("vmess_uri") or "").strip()
+    allow_insecure = request.form.get("allow_insecure") == "on"
+
+    if not vmess_uri:
+        flash("VMess URI kosong", "error")
+        return redirect(url_for("index"))
+
+    try:
+        conf = decode_vmess_uri(vmess_uri)
+        xray_cfg = build_xray_config_from_vmess(conf, allow_insecure=allow_insecure)
+        XRAY_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+        XRAY_CONFIG_PATH.write_text(json.dumps(xray_cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+        save_vmess_store(vmess_uri, allow_insecure)
+
+        p = subprocess.run(["systemctl", "restart", "xray"], capture_output=True, text=True)
+        if p.returncode != 0:
+            raise RuntimeError((p.stderr or p.stdout or "gagal restart xray").strip())
+
+        flash("VMess config disimpan & xray direstart", "success")
+    except Exception as e:
+        flash(f"Save VMess gagal: {e}", "error")
 
     return redirect(url_for("index"))
 
@@ -344,6 +487,7 @@ def inspect_playlist_route():
     files, total_size = scan_media()
     active_jobs = [j for j in JOBS if is_pid_running(j["pid"])]
     recent_jobs = JOBS[:10]
+    vmess_store = load_vmess_store()
     return render_template(
         "dashboard.html",
         files=files,
@@ -352,6 +496,9 @@ def inspect_playlist_route():
         inspect_result=result,
         default_proxy=DEFAULT_PROXY,
         default_cookie_json=cookie_json,
+        default_vmess_uri=(vmess_store.get("vmess_uri") or ""),
+        default_allow_insecure=bool(vmess_store.get("allow_insecure", True)),
+        xray_status=get_service_state("xray"),
         active_jobs=active_jobs,
         recent_jobs=recent_jobs,
     )
