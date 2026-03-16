@@ -571,7 +571,7 @@ def inspect_playlist_route():
 
 @app.post("/download-single")
 def download_single_route():
-    video_url = (request.form.get("video_url") or "").strip()
+    video_url = (request.form.get("video_url") or request.form.get("playlist_url") or "").strip()
     proxy = (request.form.get("proxy") or "").strip() or DEFAULT_PROXY
     cookie_json = (request.form.get("cookie_json") or "").strip()
     if not cookie_json:
