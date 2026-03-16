@@ -194,6 +194,7 @@
         <button class="btn mini" type="submit" formaction="/delete-files" formmethod="post" onclick="return confirm('Hapus file terpilih dari VPS?');" style="background:#ff6b6b">Delete selected</button>
         <button class="btn mini" type="button" id="selectFileAllBtn">Select all</button>
         <button class="btn mini" type="button" id="clearFileAllBtn">Clear</button>
+        <button class="btn mini" type="button" id="refreshFileListBtn">Refresh list</button>
       </div>
 
       <table id="tbl">
@@ -279,6 +280,9 @@
   });
   document.getElementById('clearFileAllBtn')?.addEventListener('click', () => {
     document.querySelectorAll('.file-check').forEach(c => c.checked = false);
+  });
+  document.getElementById('refreshFileListBtn')?.addEventListener('click', () => {
+    window.location.reload();
   });
 
   const liveLogSelect = document.getElementById('liveLogSelect');
