@@ -209,7 +209,7 @@
             <th>Size</th>
             <th>Updated</th>
             <th>Folder</th>
-            <th>Play</th>
+            <th>Actions</th>
           </tr>
         </thead>
         <tbody>
@@ -223,7 +223,12 @@
             <td>{{ f.size }}</td>
             <td>{{ f.updated }}</td>
             <td class="mono">{{ f.folder }}</td>
-            <td><button class="btn mini" type="button" onclick='playMedia({{ f.relpath|tojson }}, {{ f.name|tojson }})'>Play</button></td>
+            <td>
+              <div class="row">
+                <button class="btn mini" type="button" onclick='playMedia({{ f.relpath|tojson }}, {{ f.name|tojson }})'>Play</button>
+                <a class="btn mini" href="{{ url_for('download_file', relpath=f.relpath) }}">Download</a>
+              </div>
+            </td>
           </tr>
         {% endfor %}
         </tbody>

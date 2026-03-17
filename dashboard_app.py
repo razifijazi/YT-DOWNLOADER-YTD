@@ -734,6 +734,15 @@ def media_file(relpath: str):
     return send_file(f)
 
 
+@app.get("/download/<path:relpath>")
+def download_file(relpath: str):
+    try:
+        f = safe_resolve_media(relpath)
+    except (ValueError, FileNotFoundError):
+        abort(404)
+    return send_file(f, as_attachment=True)
+
+
 if __name__ == "__main__":
     host = os.getenv("YTD_DASH_HOST", "0.0.0.0")
     port = int(os.getenv("YTD_DASH_PORT", "8030"))
