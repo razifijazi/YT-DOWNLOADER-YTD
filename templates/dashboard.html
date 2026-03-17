@@ -112,6 +112,7 @@
           <label><input type="radio" name="mode" value="selected" checked /> Download selected</label>
           <label><input type="radio" name="mode" value="all" /> Download ALL</label>
           <button class="btn ok" type="submit">Start Download</button>
+          <button class="btn" type="submit" onclick="this.form.querySelector('input[name=mode][value=all]').checked=true;">Download ALL Now</button>
           <button class="btn mini" type="button" id="selectAllBtn">Select all</button>
           <button class="btn mini" type="button" id="clearAllBtn">Clear</button>
         </div>
