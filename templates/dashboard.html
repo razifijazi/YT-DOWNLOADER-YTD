@@ -28,9 +28,11 @@
     table{width:100%;border-collapse:collapse}
     th,td{padding:10px;border-bottom:1px solid #243040;text-align:left;vertical-align:top;font-size:14px}
     th{color:var(--muted)}
-    .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+    .grid2{display:grid;grid-template-columns:1fr;gap:14px}
     .playlist-box{max-height:380px;overflow:auto;border:1px solid #233041;border-radius:10px}
-    video{width:100%;max-height:65vh;background:#000;border-radius:10px}
+    video{width:100%;max-height:72vh;background:#000;border-radius:10px}
+    .job-url{word-break:break-all;opacity:.9}
+    #liveLogBox{max-height:360px;overflow:auto;background:#0e141d;border:1px solid #2a3340;border-radius:10px;padding:10px;margin:0;font-size:12px;line-height:1.35;white-space:pre-wrap;word-break:break-word}
     .tabs{display:flex;gap:8px;margin-top:14px}
     .tabbtn{background:#111721;border:1px solid #2a3340;color:#cfe0f1;padding:8px 12px;border-radius:10px;cursor:pointer;font-weight:700}
     .tabbtn.active{background:#4f8cff;border-color:#4f8cff;color:#fff}
@@ -140,7 +142,7 @@
           <div style="padding:8px 0;border-bottom:1px solid #243040">
             <span class="badge run">RUNNING</span>
             <div class="mono">PID {{ j.pid }} • {{ j.started }}{% if j.cookies %} • cookies:on{% endif %}</div>
-            <div class="mono" style="word-break:break-all">{{ j.playlist_url }}</div>
+            <div class="mono job-url">{{ j.playlist_url }}</div>
             <div class="row" style="margin-top:6px">
               <a class="btn mini" href="/log/{{ j.log_rel }}" target="_blank">Open log</a>
               <form method="post" action="/stop-job" onsubmit="return confirm('Stop PID {{ j.pid }}?');" style="display:inline">
@@ -170,21 +172,21 @@
             </select>
             <button type="button" class="btn mini" id="liveLogRefreshBtn">Refresh</button>
           </div>
-          <pre id="liveLogBox" style="max-height:280px;overflow:auto;background:#0e141d;border:1px solid #2a3340;border-radius:10px;padding:10px;margin:0;font-size:12px;line-height:1.35">(no logs)</pre>
+          <pre id="liveLogBox">(no logs)</pre>
         </div>
       {% endif %}
     </div>
+  </div>
 
-    <div class="card" id="playerCard" style="display:none;">
-      <div class="top" style="margin-bottom:10px;">
-        <div>
-          <div class="muted">Now Playing</div>
-          <div id="nowName" style="font-weight:700"></div>
-        </div>
-        <a id="openRaw" class="btn mini" target="_blank" rel="noopener">Open Raw</a>
+  <div class="card" id="playerCard" style="display:none;">
+    <div class="top" style="margin-bottom:10px;">
+      <div>
+        <div class="muted">Now Playing</div>
+        <div id="nowName" style="font-weight:700"></div>
       </div>
-      <video id="player" controls preload="metadata"></video>
+      <a id="openRaw" class="btn mini" target="_blank" rel="noopener">Open Raw</a>
     </div>
+    <video id="player" controls preload="metadata"></video>
   </div>
 
   <div class="card">
