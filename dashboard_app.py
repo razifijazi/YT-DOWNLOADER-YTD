@@ -7,6 +7,7 @@ import os
 import shutil
 import signal
 import subprocess
+import threading
 import time
 from pathlib import Path
 
@@ -25,11 +26,24 @@ MEDIA_EXTS = {
     ".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v",
     ".mp3", ".m4a", ".aac", ".wav", ".flac", ".ogg",
 }
+VIDEO_EXTS = {".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v", ".flv"}
 
 YTDLP_BIN = Path("/usr/local/bin/yt-dlp") if Path("/usr/local/bin/yt-dlp").exists() else Path("/usr/bin/yt-dlp")
 DEFAULT_PROXY = os.getenv("YTD_DEFAULT_PROXY", "socks5://127.0.0.1:10808").strip()
 
 JOBS: list[dict] = []
+
+MERGE_LOCK = threading.Lock()
+MERGE_STATE = {
+    "running": False,
+    "progress_pct": 0.0,
+    "processed_sec": 0.0,
+    "total_sec": 0.0,
+    "output": "",
+    "error": "",
+    "started_at": 0.0,
+    "pid": 0,
+}
 
 app = Flask(__name__)
 app.secret_key = os.getenv("YTD_DASH_SECRET", "ytd-dashboard-secret")
@@ -225,6 +239,121 @@ def build_download_zip(relpaths: list[str]) -> Path:
             zf.write(p, arcname=arcname)
 
     return out_zip
+
+
+def get_video_duration_sec(path: Path) -> float:
+    try:
+        p = subprocess.run(
+            [
+                "ffprobe",
+                "-v", "error",
+                "-show_entries", "format=duration",
+                "-of", "default=nw=1:nk=1",
+                str(path),
+            ],
+            capture_output=True,
+            text=True,
+        )
+        if p.returncode != 0:
+            return 0.0
+        return float((p.stdout or "0").strip() or 0.0)
+    except Exception:
+        return 0.0
+
+
+def run_merge_job(input_paths: list[Path], output_path: Path):
+    ts = time.strftime("%Y%m%d-%H%M%S", time.localtime())
+    list_file = RUNS_DIR / f"merge-list-{ts}.txt"
+
+    total_sec = sum(get_video_duration_sec(p) for p in input_paths)
+
+    lines = []
+    for p in input_paths:
+        safe = str(p.resolve()).replace("'", "'\\''")
+        lines.append(f"file '{safe}'")
+    list_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    cmd = [
+        "ffmpeg",
+        "-y",
+        "-f", "concat",
+        "-safe", "0",
+        "-i", str(list_file),
+        "-fflags", "+genpts",
+        "-map", "0:v:0",
+        "-map", "0:a:0?",
+        "-c:v", "libx264",
+        "-preset", "veryfast",
+        "-crf", "23",
+        "-c:a", "aac",
+        "-b:a", "128k",
+        "-ac", "2",
+        "-ar", "44100",
+        "-movflags", "+faststart",
+        "-progress", "pipe:1",
+        "-nostats",
+        str(output_path),
+    ]
+
+    with MERGE_LOCK:
+        MERGE_STATE.update({
+            "running": True,
+            "progress_pct": 0.0,
+            "processed_sec": 0.0,
+            "total_sec": total_sec,
+            "output": output_path.name,
+            "error": "",
+            "started_at": time.time(),
+            "pid": 0,
+        })
+
+    try:
+        proc = subprocess.Popen(
+            cmd,
+            cwd=BASE_DIR,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            bufsize=1,
+            preexec_fn=os.setsid,
+        )
+        with MERGE_LOCK:
+            MERGE_STATE["pid"] = int(proc.pid or 0)
+
+        if proc.stdout:
+            for line in proc.stdout:
+                s = line.strip()
+                if s.startswith("out_time_ms="):
+                    try:
+                        ms = float(s.split("=", 1)[1] or 0)
+                        sec = ms / 1_000_000.0
+                    except Exception:
+                        sec = 0.0
+                    with MERGE_LOCK:
+                        MERGE_STATE["processed_sec"] = sec
+                        total = float(MERGE_STATE.get("total_sec") or 0.0)
+                        if total > 0:
+                            MERGE_STATE["progress_pct"] = max(0.0, min(100.0, (sec / total) * 100.0))
+                elif s.startswith("progress=end"):
+                    with MERGE_LOCK:
+                        MERGE_STATE["progress_pct"] = 100.0
+
+        rc = proc.wait()
+        if rc != 0:
+            with MERGE_LOCK:
+                if not MERGE_STATE.get("error"):
+                    MERGE_STATE["error"] = f"FFmpeg merge failed (code {rc})"
+    except Exception as e:
+        with MERGE_LOCK:
+            MERGE_STATE["error"] = str(e)
+    finally:
+        with MERGE_LOCK:
+            MERGE_STATE["running"] = False
+            MERGE_STATE["pid"] = 0
+        try:
+            list_file.unlink(missing_ok=True)
+        except Exception:
+            pass
 
 
 def build_cookies_file_from_json(cookie_json: str | None) -> Path | None:
@@ -537,6 +666,7 @@ def tail_lines(file_path: Path, limit: int = 200) -> list[str]:
 @app.get("/")
 def index():
     files, total_size = scan_media()
+    merge_candidates = [f for f in files if f.get("ext", "").lower() in {"mp4", "mkv", "webm", "mov", "avi", "m4v", "flv"}]
     active_jobs = [j for j in JOBS if is_pid_running(j["pid"])]
     recent_jobs = JOBS[:10]
     cookie_store = load_cookie_store()
@@ -545,6 +675,7 @@ def index():
     return render_template(
         "dashboard.html",
         files=files,
+        merge_candidates=merge_candidates,
         total_files=len(files),
         total_size=fmt_size(total_size),
         storage=storage,
@@ -642,6 +773,7 @@ def inspect_playlist_route():
         return redirect(url_for("index"))
 
     files, total_size = scan_media()
+    merge_candidates = [f for f in files if f.get("ext", "").lower() in {"mp4", "mkv", "webm", "mov", "avi", "m4v", "flv"}]
     active_jobs = [j for j in JOBS if is_pid_running(j["pid"])]
     recent_jobs = JOBS[:10]
     vmess_store = load_vmess_store()
@@ -649,6 +781,7 @@ def inspect_playlist_route():
     return render_template(
         "dashboard.html",
         files=files,
+        merge_candidates=merge_candidates,
         total_files=len(files),
         total_size=fmt_size(total_size),
         storage=storage,
@@ -814,6 +947,82 @@ def stop_job_route():
     except Exception as e:
         flash(f"Gagal stop PID {pid}: {e}", "error")
 
+    return redirect(url_for("index"))
+
+
+@app.get("/merge-status")
+def merge_status_route():
+    with MERGE_LOCK:
+        data = dict(MERGE_STATE)
+    if data.get("running") and data.get("started_at"):
+        data["elapsed_sec"] = int(time.time() - float(data.get("started_at") or 0.0))
+    else:
+        data["elapsed_sec"] = 0
+    return jsonify(data)
+
+
+@app.post("/merge-cancel")
+def merge_cancel_route():
+    with MERGE_LOCK:
+        pid = int(MERGE_STATE.get("pid") or 0)
+        running = bool(MERGE_STATE.get("running"))
+
+    if not running or pid <= 0:
+        flash("Tidak ada merge yang sedang berjalan", "error")
+        return redirect(url_for("index"))
+
+    try:
+        os.killpg(os.getpgid(pid), signal.SIGTERM)
+        with MERGE_LOCK:
+            MERGE_STATE["running"] = False
+            MERGE_STATE["pid"] = 0
+            MERGE_STATE["error"] = "Cancelled by user"
+        flash("Merge dibatalkan", "success")
+    except Exception as e:
+        flash(f"Gagal cancel merge: {e}", "error")
+
+    return redirect(url_for("index"))
+
+
+@app.post("/merge-videos")
+def merge_videos_route():
+    relpaths = [x for x in request.form.getlist("merge_files") if x.strip()]
+    output_name = (request.form.get("output_name") or "").strip()
+
+    if len(relpaths) < 2:
+        flash("Pilih minimal 2 video untuk merge", "error")
+        return redirect(url_for("index"))
+
+    with MERGE_LOCK:
+        if MERGE_STATE.get("running"):
+            flash("Merge masih berjalan. Tunggu selesai dulu.", "error")
+            return redirect(url_for("index"))
+
+    if not output_name:
+        output_name = f"merged_{int(time.time())}.mp4"
+    output_name = output_name.replace("/", "_").replace("\\", "_").strip()
+    if "." not in output_name:
+        output_name += ".mp4"
+
+    out_path = BASE_DIR / "downloads" / output_name
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    if out_path.exists():
+        out_path = BASE_DIR / "downloads" / f"{Path(output_name).stem}_{int(time.time())}.mp4"
+
+    input_paths: list[Path] = []
+    for rp in relpaths:
+        try:
+            p = safe_resolve_media(rp)
+        except Exception:
+            flash(f"File tidak valid: {rp}", "error")
+            return redirect(url_for("index"))
+        if p.suffix.lower() not in VIDEO_EXTS:
+            flash(f"Bukan file video: {p.name}", "error")
+            return redirect(url_for("index"))
+        input_paths.append(p)
+
+    threading.Thread(target=run_merge_job, args=(input_paths, out_path), daemon=True).start()
+    flash(f"Merge dimulai: {out_path.name}", "success")
     return redirect(url_for("index"))
 
 

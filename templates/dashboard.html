@@ -62,6 +62,7 @@
 
   <div class="tabs">
     <button class="tabbtn active" type="button" data-tab="downloader">Downloader</button>
+    <button class="tabbtn" type="button" data-tab="merge">Merge</button>
     <button class="tabbtn" type="button" data-tab="vmess">VMess</button>
   </div>
 
@@ -82,6 +83,51 @@
         <button class="btn" type="submit">Save VMess & Restart Xray</button>
       </div>
     </form>
+  </div>
+  </section>
+
+  <section id="tab-merge" class="tabpanel">
+  <div class="card">
+    <h3 style="margin-top:0">Merge Videos to One File</h3>
+    <p class="muted" style="margin-top:0">Pilih video dari hasil download lalu gabungkan jadi satu file MP4.</p>
+
+    <form method="post" action="/merge-videos">
+      <div class="row" style="margin-bottom:8px">
+        <input type="text" name="output_name" placeholder="merged_output.mp4" style="min-width:280px" />
+        <button class="btn ok" type="submit">Start Merge</button>
+      </div>
+
+      <div style="max-height:320px;overflow:auto;border:1px solid #233041;border-radius:10px">
+        <table>
+          <thead><tr><th></th><th>File</th><th>Size</th><th>Folder</th></tr></thead>
+          <tbody>
+            {% for f in merge_candidates %}
+              <tr>
+                <td><input type="checkbox" name="merge_files" value="{{ f.relpath }}" /></td>
+                <td>{{ f.name }}</td>
+                <td>{{ f.size }}</td>
+                <td class="mono">{{ f.folder }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </form>
+
+    <form method="post" action="/merge-cancel" style="margin-top:10px">
+      <button class="btn mini" style="background:#ff6b6b" type="submit" onclick="return confirm('Cancel merge sekarang?');">Cancel Merge</button>
+    </form>
+
+    <div style="margin-top:12px;border-top:1px solid #243040;padding-top:10px;">
+      <div class="row" style="justify-content:space-between">
+        <div class="muted">Merge Progress</div>
+        <div class="muted" id="mergeCpuText">CPU: -</div>
+      </div>
+      <div style="height:10px;background:#0f1621;border:1px solid #2a3340;border-radius:999px;overflow:hidden;margin-top:8px;">
+        <div id="mergeProgressBar" style="height:100%;width:0%;background:#4f8cff;"></div>
+      </div>
+      <div class="muted" id="mergeProgressText" style="margin-top:8px">Idle</div>
+    </div>
   </div>
   </section>
 
@@ -248,6 +294,7 @@
   const tabButtons = [...document.querySelectorAll('.tabbtn')];
   const tabPanels = {
     downloader: document.getElementById('tab-downloader'),
+    merge: document.getElementById('tab-merge'),
     vmess: document.getElementById('tab-vmess')
   };
 
@@ -333,10 +380,39 @@
     }
   }
 
+  async function refreshMergeStatus(){
+    try {
+      const r = await fetch('/merge-status');
+      const j = await r.json();
+      const bar = document.getElementById('mergeProgressBar');
+      const txt = document.getElementById('mergeProgressText');
+      if (!bar || !txt) return;
+
+      const pct = Number(j.progress_pct || 0);
+      bar.style.width = `${Math.max(0, Math.min(100, pct)).toFixed(1)}%`;
+
+      if (j.running) {
+        const done = Number(j.processed_sec || 0);
+        const total = Number(j.total_sec || 0);
+        const doneM = (done / 60).toFixed(1);
+        const totalM = total > 0 ? (total / 60).toFixed(1) : '?';
+        txt.textContent = `Running • ${pct.toFixed(1)}% • ${doneM}/${totalM} min • output: ${j.output || '-'}`;
+      } else if (j.error) {
+        txt.textContent = `Error: ${j.error}`;
+      } else if (j.output && pct >= 99.9) {
+        txt.textContent = `Done • 100% • output: ${j.output}`;
+      } else {
+        txt.textContent = 'Idle';
+      }
+    } catch {}
+  }
+
   liveLogSelect?.addEventListener('change', refreshLiveLog);
   liveLogRefreshBtn?.addEventListener('click', refreshLiveLog);
   setInterval(refreshLiveLog, 2000);
+  setInterval(refreshMergeStatus, 2000);
   refreshLiveLog();
+  refreshMergeStatus();
   setTab('downloader');
 </script>
 </body>
