@@ -97,20 +97,25 @@
         <button class="btn ok" type="submit">Start Merge</button>
       </div>
 
-      <div style="max-height:320px;overflow:auto;border:1px solid #233041;border-radius:10px">
-        <table>
-          <thead><tr><th></th><th>File</th><th>Size</th><th>Folder</th></tr></thead>
-          <tbody>
+      <div style="display:grid;grid-template-columns:1fr auto 1fr;gap:10px;align-items:center;max-width:1100px;">
+        <div>
+          <div class="muted" style="margin-bottom:6px">Available videos</div>
+          <select id="mergeSource" size="12" style="width:100%;min-height:260px">
             {% for f in merge_candidates %}
-              <tr>
-                <td><input type="checkbox" name="merge_files" value="{{ f.relpath }}" /></td>
-                <td>{{ f.name }}</td>
-                <td>{{ f.size }}</td>
-                <td class="mono">{{ f.folder }}</td>
-              </tr>
+              <option value="{{ f.relpath }}">{{ f.name }} • {{ f.size }}</option>
             {% endfor %}
-          </tbody>
-        </table>
+          </select>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          <button type="button" class="btn mini" id="btnAddMerge">Add →</button>
+          <button type="button" class="btn mini" id="btnRemoveMerge" style="background:#ff6b6b">← Remove</button>
+          <button type="button" class="btn mini" id="btnMergeUp">↑ Up</button>
+          <button type="button" class="btn mini" id="btnMergeDown">↓ Down</button>
+        </div>
+        <div>
+          <div class="muted" style="margin-bottom:6px">Selected order (merge sequence)</div>
+          <select id="mergeTarget" name="merge_files" multiple size="12" style="width:100%;min-height:260px"></select>
+        </div>
       </div>
     </form>
 
@@ -359,6 +364,98 @@
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') closePlayer();
   });
+
+  // Merge ordering helpers
+  const mergeSource = document.getElementById('mergeSource');
+  const mergeTarget = document.getElementById('mergeTarget');
+  const btnAddMerge = document.getElementById('btnAddMerge');
+  const btnRemoveMerge = document.getElementById('btnRemoveMerge');
+  const btnMergeUp = document.getElementById('btnMergeUp');
+  const btnMergeDown = document.getElementById('btnMergeDown');
+
+  if (mergeSource && mergeTarget && btnAddMerge && btnRemoveMerge) {
+    const MERGE_KEY = 'ytd_merge_selected_order';
+
+    const saveMergeState = () => {
+      const vals = [...mergeTarget.options].map(o => o.value);
+      try { localStorage.setItem(MERGE_KEY, JSON.stringify(vals)); } catch {}
+    };
+
+    const restoreMergeState = () => {
+      try {
+        const raw = localStorage.getItem(MERGE_KEY);
+        if (!raw) return;
+        const vals = JSON.parse(raw);
+        if (!Array.isArray(vals)) return;
+        vals.forEach(v => {
+          const src = [...mergeSource.options].find(o => o.value === v);
+          if (!src) return;
+          const exists = [...mergeTarget.options].some(o => o.value === v);
+          if (!exists) {
+            const n = document.createElement('option');
+            n.value = src.value;
+            n.textContent = src.textContent;
+            mergeTarget.appendChild(n);
+          }
+        });
+      } catch {}
+    };
+
+    const moveSelected = (dir) => {
+      const opts = [...mergeTarget.options];
+      const selectedIdx = opts.map((o, i) => o.selected ? i : -1).filter(i => i >= 0);
+      if (!selectedIdx.length) return;
+
+      if (dir < 0) {
+        selectedIdx.forEach(i => {
+          if (i <= 0) return;
+          const cur = mergeTarget.options[i];
+          const prev = mergeTarget.options[i - 1];
+          mergeTarget.insertBefore(cur, prev);
+        });
+      } else {
+        selectedIdx.reverse().forEach(i => {
+          if (i >= mergeTarget.options.length - 1) return;
+          const cur = mergeTarget.options[i];
+          const next = mergeTarget.options[i + 1];
+          mergeTarget.insertBefore(next, cur);
+        });
+      }
+      saveMergeState();
+    };
+
+    restoreMergeState();
+
+    btnAddMerge.addEventListener('click', () => {
+      const picked = mergeSource.selectedOptions;
+      for (const opt of picked) {
+        const exists = [...mergeTarget.options].some(o => o.value === opt.value);
+        if (!exists) {
+          const n = document.createElement('option');
+          n.value = opt.value;
+          n.textContent = opt.textContent;
+          mergeTarget.appendChild(n);
+        }
+      }
+      saveMergeState();
+    });
+
+    btnRemoveMerge.addEventListener('click', () => {
+      [...mergeTarget.selectedOptions].forEach(opt => opt.remove());
+      saveMergeState();
+    });
+
+    btnMergeUp?.addEventListener('click', () => moveSelected(-1));
+    btnMergeDown?.addEventListener('click', () => moveSelected(1));
+
+    const mergeForm = document.querySelector('form[action="/merge-videos"]');
+    if (mergeForm) {
+      mergeForm.addEventListener('submit', () => {
+        [...mergeTarget.options].forEach(opt => { opt.selected = true; });
+        saveMergeState();
+      });
+    }
+  }
 
   const liveLogSelect = document.getElementById('liveLogSelect');
   const liveLogBox = document.getElementById('liveLogBox');
