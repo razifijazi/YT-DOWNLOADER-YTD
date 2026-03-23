@@ -311,6 +311,41 @@ def inspect_playlist(playlist_url: str, proxy: str | None, cookies_file: Path | 
     }
 
 
+def remove_video_ids_from_archive(video_ids: list[str], archive_path: Path | None = None) -> int:
+    ids = {x.strip() for x in video_ids if x and x.strip()}
+    if not ids:
+        return 0
+
+    ap = archive_path or (BASE_DIR / "downloads" / "archive.txt")
+    if not ap.exists():
+        return 0
+
+    try:
+        lines = ap.read_text(encoding="utf-8", errors="ignore").splitlines()
+    except Exception:
+        return 0
+
+    kept = []
+    removed = 0
+    for ln in lines:
+        s = ln.strip()
+        matched = False
+        for vid in ids:
+            # common archive rows: "youtube <id>" or direct id tokens
+            if s == f"youtube {vid}" or s.endswith(f" {vid}") or s == vid:
+                matched = True
+                break
+        if matched:
+            removed += 1
+        else:
+            kept.append(ln)
+
+    if removed > 0:
+        ap.write_text("\n".join(kept) + ("\n" if kept else ""), encoding="utf-8")
+
+    return removed
+
+
 def start_download_job(
     playlist_url: str,
     proxy: str | None,
@@ -589,6 +624,49 @@ def download_single_route():
 
     job = start_single_download_job(video_url=video_url, proxy=proxy or None, cookies_file=cookies_file)
     flash(f"Single download started (PID {job['pid']}). Log: {job['log_rel']}", "success")
+    return redirect(url_for("index"))
+
+
+@app.post("/redownload-playlist")
+def redownload_playlist_route():
+    playlist_url = (request.form.get("playlist_url") or "").strip()
+    proxy = (request.form.get("proxy") or "").strip() or DEFAULT_PROXY
+    cookie_json = (request.form.get("cookie_json") or "").strip()
+    if not cookie_json:
+        cookie_json = (load_cookie_store().get("cookie_json") or "").strip()
+
+    if not playlist_url:
+        flash("Playlist URL kosong", "error")
+        return redirect(url_for("index"))
+
+    selected_indices = [int(x) for x in request.form.getlist("selected_items") if x.isdigit()]
+    if not selected_indices:
+        flash("Pilih minimal 1 video untuk re-download", "error")
+        return redirect(url_for("index"))
+
+    try:
+        cookies_file = build_cookies_file_from_json(cookie_json) if cookie_json else None
+    except Exception as e:
+        flash(f"Cookies invalid: {e}", "error")
+        return redirect(url_for("index"))
+
+    try:
+        inspected = inspect_playlist(playlist_url, proxy or None, cookies_file)
+        idx_to_id = {int(e.get("idx", 0)): (e.get("id") or "") for e in inspected.get("entries", [])}
+        ids = [idx_to_id.get(i, "") for i in selected_indices]
+        removed = remove_video_ids_from_archive(ids)
+        flash(f"Archive cleanup: removed {removed} entr(y/ies)", "success")
+    except Exception as e:
+        flash(f"Inspect/cleanup gagal: {e}", "error")
+        return redirect(url_for("index"))
+
+    job = start_download_job(
+        playlist_url=playlist_url,
+        proxy=proxy or None,
+        selected_indices=selected_indices,
+        cookies_file=cookies_file,
+    )
+    flash(f"Re-download started (PID {job['pid']}). Log: {job['log_rel']}", "success")
     return redirect(url_for("index"))
 
 
