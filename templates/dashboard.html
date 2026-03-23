@@ -186,7 +186,10 @@
         <div class="muted">Now Playing</div>
         <div id="nowName" style="font-weight:700"></div>
       </div>
-      <a id="openRaw" class="btn mini" target="_blank" rel="noopener">Open Raw</a>
+      <div class="row">
+        <a id="openRaw" class="btn mini" target="_blank" rel="noopener">Open Raw</a>
+        <button id="closePlayerBtn" class="btn mini" type="button" style="background:#ff6b6b">Close</button>
+      </div>
     </div>
     <video id="player" controls preload="metadata"></video>
   </div>
@@ -266,6 +269,17 @@
     });
   });
 
+  function closePlayer(){
+    const card = document.getElementById('playerCard');
+    const player = document.getElementById('player');
+    if (player) {
+      player.pause();
+      player.removeAttribute('src');
+      player.load();
+    }
+    if (card) card.style.display = 'none';
+  }
+
   function playMedia(relpath, name){
     const src = '/media/' + relpath.split('/').map(encodeURIComponent).join('/');
     document.getElementById('playerCard').style.display = 'block';
@@ -293,6 +307,10 @@
   });
   document.getElementById('refreshFileListBtn')?.addEventListener('click', () => {
     window.location.reload();
+  });
+  document.getElementById('closePlayerBtn')?.addEventListener('click', closePlayer);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closePlayer();
   });
 
   const liveLogSelect = document.getElementById('liveLogSelect');
