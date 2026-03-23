@@ -297,6 +297,7 @@ def inspect_playlist(playlist_url: str, proxy: str | None, cookies_file: Path | 
             {
                 "idx": idx,
                 "id": e.get("id", ""),
+                "url": e.get("url") or (f"https://www.youtube.com/watch?v={e.get('id')}" if e.get("id") else ""),
                 "title": e.get("title") or f"Video {idx}",
                 "duration": e.get("duration"),
                 "channel": e.get("channel") or "-",
@@ -404,6 +405,64 @@ def start_download_job(
     job = {
         "pid": proc.pid,
         "playlist_url": playlist_url,
+        "started": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "log_rel": str(log_path.relative_to(BASE_DIR)),
+        "cookies": bool(cookies_file),
+    }
+    JOBS.insert(0, job)
+    del JOBS[20:]
+    return job
+
+
+def start_download_by_urls_job(video_urls: list[str], proxy: str | None, cookies_file: Path | None = None) -> dict:
+    ts = time.strftime("%Y%m%d-%H%M%S", time.localtime())
+    log_path = RUNS_DIR / f"download-selected-{ts}.log"
+
+    cmd = [
+        str(YTDLP_BIN),
+        "--ignore-errors",
+        "--no-abort-on-error",
+        "--continue",
+        "--download-archive", str(BASE_DIR / "downloads" / "archive.txt"),
+        "--write-info-json",
+        "--write-thumbnail",
+        "--embed-metadata",
+        "--embed-thumbnail",
+        "--merge-output-format", "mp4",
+        "--format", "bv*+ba/b",
+        "--retries", "infinite",
+        "--fragment-retries", "infinite",
+        "--sleep-interval", "2",
+        "--max-sleep-interval", "8",
+        "--concurrent-fragments", "1",
+        "--js-runtimes", "node:/usr/bin/node",
+        "--output", str(BASE_DIR / "downloads" / "Selected" / "%(upload_date,release_date)s - %(title)s [%(id)s].%(ext)s"),
+    ]
+
+    if proxy:
+        cmd.extend(["--proxy", proxy])
+    if cookies_file:
+        cmd.extend(["--cookies", str(cookies_file)])
+
+    cmd.extend(video_urls)
+
+    with open(log_path, "w", encoding="utf-8") as lf:
+        lf.write(f"[start] {time.strftime('%Y-%m-%d %H:%M:%S')}\n")
+        lf.write("[cmd] " + " ".join(cmd) + "\n\n")
+
+    logf = open(log_path, "a", encoding="utf-8")
+    proc = subprocess.Popen(
+        cmd,
+        cwd=BASE_DIR,
+        stdout=logf,
+        stderr=subprocess.STDOUT,
+        text=True,
+        preexec_fn=os.setsid,
+    )
+
+    job = {
+        "pid": proc.pid,
+        "playlist_url": f"selected ({len(video_urls)} video)",
         "started": time.strftime("%Y-%m-%d %H:%M:%S"),
         "log_rel": str(log_path.relative_to(BASE_DIR)),
         "cookies": bool(cookies_file),
@@ -660,10 +719,20 @@ def redownload_playlist_route():
         flash(f"Inspect/cleanup gagal: {e}", "error")
         return redirect(url_for("index"))
 
-    job = start_download_job(
-        playlist_url=playlist_url,
+    try:
+        idx_to_url = {int(e.get("idx", 0)): (e.get("url") or "") for e in inspected.get("entries", [])}
+        urls = [idx_to_url.get(i, "") for i in selected_indices]
+        urls = [u for u in urls if u]
+        if not urls:
+            flash("Tidak ada URL valid dari item terpilih", "error")
+            return redirect(url_for("index"))
+    except Exception as e:
+        flash(f"Build URL selected gagal: {e}", "error")
+        return redirect(url_for("index"))
+
+    job = start_download_by_urls_job(
+        video_urls=urls,
         proxy=proxy or None,
-        selected_indices=selected_indices,
         cookies_file=cookies_file,
     )
     flash(f"Re-download started (PID {job['pid']}). Log: {job['log_rel']}", "success")
@@ -694,12 +763,32 @@ def download_playlist_route():
         flash(f"Cookies invalid: {e}", "error")
         return redirect(url_for("index"))
 
-    job = start_download_job(
-        playlist_url=playlist_url,
-        proxy=proxy or None,
-        selected_indices=None if mode == "all" else selected_indices,
-        cookies_file=cookies_file,
-    )
+    if mode == "all":
+        job = start_download_job(
+            playlist_url=playlist_url,
+            proxy=proxy or None,
+            selected_indices=None,
+            cookies_file=cookies_file,
+        )
+    else:
+        try:
+            inspected = inspect_playlist(playlist_url, proxy or None, cookies_file)
+            idx_to_url = {int(e.get("idx", 0)): (e.get("url") or "") for e in inspected.get("entries", [])}
+            urls = [idx_to_url.get(i, "") for i in selected_indices]
+            urls = [u for u in urls if u]
+            if not urls:
+                flash("Tidak ada URL valid dari item terpilih", "error")
+                return redirect(url_for("index"))
+        except Exception as e:
+            flash(f"Inspect selected gagal: {e}", "error")
+            return redirect(url_for("index"))
+
+        job = start_download_by_urls_job(
+            video_urls=urls,
+            proxy=proxy or None,
+            cookies_file=cookies_file,
+        )
+
     flash(f"Download started (PID {job['pid']}). Log: {job['log_rel']}", "success")
     return redirect(url_for("index"))
 
